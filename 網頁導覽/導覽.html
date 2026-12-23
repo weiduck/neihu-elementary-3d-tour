@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>內湖國小 校園導覽（非官方）</title>
+<style>
+:root{--ink:#1c2733;--sub:#5a6877;--line:rgba(28,39,51,.12);--pane:rgba(255,255,255,.90);--blue:#1b56b0;--orange:#e07a1f;--r:14px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#cad8ea;color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+#c.drag{cursor:grabbing}
+.pane{background:var(--pane);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:var(--r);box-shadow:0 2px 14px rgba(20,35,60,.18)}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+
+#title{position:fixed;left:8px;top:8px;padding:7px 12px;display:flex;align-items:baseline;gap:7px;white-space:nowrap}
+#title b{font-size:16px;letter-spacing:.04em}
+#title span{font-size:12px;color:var(--sub)}
+
+#chips{position:fixed;left:8px;right:166px;top:50px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 6px;touch-action:pan-x}
+#chips::-webkit-scrollbar{display:none}
+#chips button{flex:none;padding:5px 11px;border-radius:999px;font-size:13px;background:var(--pane);box-shadow:0 1px 6px rgba(20,35,60,.16);white-space:nowrap}
+#chips button.on{background:var(--orange);color:#fff;font-weight:600}
+
+#mini{position:fixed;right:8px;top:8px;width:150px;height:124px;padding:0;overflow:hidden;cursor:crosshair}
+#mini canvas{width:100%;height:100%;display:block}
+#credit{position:fixed;right:10px;top:137px;white-space:nowrap;text-align:right;font-size:10.5px;line-height:1.4;color:#fff;background:rgba(24,32,44,.6);padding:3px 8px;border-radius:7px;pointer-events:none}
+
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;transform:translate(-50%,-100%);pointer-events:auto;padding:3px 9px 4px;border-radius:999px;font-size:12.5px;font-weight:600;
+  background:rgba(255,255,255,.93);box-shadow:0 1px 6px rgba(0,0,0,.28);white-space:nowrap;will-change:transform}
+.lab::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-5px;border:5px solid transparent;border-top-color:rgba(255,255,255,.93);border-bottom:0}
+.lab.on{background:var(--orange);color:#fff}
+.lab.on::after{border-top-color:var(--orange)}
+
+#card{position:fixed;left:8px;bottom:8px;width:372px;max-width:calc(100% - 16px);padding:12px 14px 12px}
+#card .head{display:flex;align-items:center;gap:8px}
+#cName{font-size:19px;font-weight:700;letter-spacing:.03em}
+#cBadge{font-size:11px;padding:2px 8px;border-radius:999px;background:#e8edf4;color:#3b4b5e;white-space:nowrap}
+#cBadge.ok{background:#dff0e2;color:#1e6b34}
+#cBadge.est{background:#fbecd6;color:#8a5207}
+#cBadge:empty{display:none}
+#cIdx{margin-left:auto;font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+#bFold{width:26px;height:26px;border-radius:50%;background:#e8edf4;font-size:12px;line-height:26px;text-align:center;flex:none}
+#cBody{margin-top:6px}
+#cLines{margin:0;padding:0 0 0 1.05em;font-size:14px;line-height:1.55}
+#cLines li{margin:1px 0}
+#cSrc{margin-top:5px;font-size:11px;color:var(--sub)}
+#bar{height:3px;border-radius:2px;background:var(--line);margin-top:9px;overflow:hidden;visibility:hidden}
+#bar.on{visibility:visible}
+#bar i{display:block;height:100%;width:0;background:var(--blue)}
+.btns{display:flex;gap:6px;margin-top:9px}
+.btns button{flex:1;padding:8px 4px;border-radius:10px;font-size:13.5px;background:#e8edf4;white-space:nowrap}
+.btns button.pri{background:var(--blue);color:#fff;font-weight:600}
+.btns button.act{background:var(--orange);color:#fff;font-weight:600}
+.btns button:active{filter:brightness(.92)}
+#card.fold #cBody{display:none}
+body.walk #cLines,body.walk #cSrc,body.walk #bar,body.walk #bAuto{display:none}
+body.walk #cBody{display:block}
+body.walk #bFold{display:none}
+
+#hint{position:fixed;left:50%;top:92px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;font-size:12.5px;color:#fff;background:rgba(20,30,45,.72);white-space:nowrap;pointer-events:none;transition:opacity .5s;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis}
+#hint.off{opacity:0}
+
+#stick{position:fixed;left:18px;bottom:128px;width:116px;height:116px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.7);display:none;touch-action:none}
+#stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,.88);box-shadow:0 1px 6px rgba(0,0,0,.3)}
+body.walk.touch #stick{display:block}
+
+#fade{position:fixed;inset:0;background:#0d1622;opacity:0;pointer-events:none;transition:opacity .22s}
+#fade.on{opacity:1}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:#cad8ea;font-size:15px;color:#33475c;padding:20px;line-height:1.7}
+
+@media (max-width:620px){
+  #title b{font-size:15px}
+  #mini{width:118px;height:98px}
+  #credit{top:110px;font-size:9px;padding:2px 6px}
+  #chips{right:134px;top:48px}
+  #card{width:auto;right:8px;padding:10px 12px}
+  #cName{font-size:17px}
+  #cLines{font-size:13.5px;line-height:1.5}
+  #hint{top:146px;font-size:12px}
+}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="labels"></div>
+<div id="title" class="pane"><b>內湖國小</b><span>校園導覽・非官方</span></div>
+<div id="chips"></div>
+<div id="mini" class="pane"><canvas id="mc"></canvas></div>
+<div id="credit"><!--__CREDIT__--></div>
+<div id="hint" class="off"></div>
+<div id="stick"><i></i></div>
+<div id="card" class="pane">
+  <div class="head"><div id="cName"></div><div id="cBadge"></div><div id="cIdx"></div><button id="bFold" aria-label="收合說明">▾</button></div>
+  <div id="cBody">
+    <ul id="cLines"></ul>
+    <div id="cSrc"></div>
+    <div id="bar"><i></i></div>
+    <div class="btns">
+      <button id="bPrev">◀ 上一站</button>
+      <button id="bNext">下一站 ▶</button>
+      <button id="bAuto">自動導覽</button>
+      <button id="bWalk" class="pri">走進去</button>
+    </div>
+  </div>
+</div>
+<div id="fade"></div>
+<div id="load">載入中…</div>
+<script>
+const D=/*__DATA__*/null;
+const STOPS=/*__STOPS__*/null;
+const AERIAL=/*__AERIAL__*/null;
+(async()=>{
+/*__CODE__*/
+})().catch(e=>{console.error(e);const l=document.getElementById('load');l.style.display='flex';l.innerHTML='載入失敗：'+String(e&&e.message||e).replace(/</g,'&lt;')+'<br><small>（請確認 three.module.min.js 放在同一個資料夾，或能連到網路）</small>';});
+</script>
+</body>
+</html>
