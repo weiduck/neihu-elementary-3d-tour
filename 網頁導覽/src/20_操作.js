@@ -46,11 +46,11 @@ function applyCamera() {
   sky.position.copy(camera.position);
 }
 
-// 建物外框算哪一站的：導覽點的位置落在哪個外框裡，那個外框就是它的（一站一棟的樓才分得清楚）
+// 建物外框算哪一站的：導覽點的位置（at）落在哪個外框裡，那個外框就是它的；一站有好幾塊的，其他幾塊各給一個點寫在 own
 const inPoly = (x, y, p) => { let r = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])) r = !r; } return r; };
 const segDist = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
 const polyDist = (x, y, p) => { if (inPoly(x, y, p)) return 0; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) d = Math.min(d, segDist(x, y, p[i], p[j])); return d; };
-const FOOT_STOP = D.foot.map(f => STOPS.findIndex((s, i) => i > 0 && s.r > 0 && inPoly(s.at[0], s.at[1], f)));
+const FOOT_STOP = D.foot.map(f => STOPS.findIndex((s, i) => i > 0 && s.r > 0 && [s.at, ...(s.own || [])].some(p => inPoly(p[0], p[1], f))));
 // 這個位置算哪個導覽點（Blender 平面座標）：先看是不是在某一站的建物上（外框往外 1.5 m 以內），不是再找最近的；沒有就回傳 −1
 function stopNear(x, y) {
   let best = -1, bd = 1.5;
