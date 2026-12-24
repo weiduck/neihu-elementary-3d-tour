@@ -47,17 +47,19 @@ scene.add(sun, sun.target);
 scene.add(new THREE.HemisphereLight(0xd4e3ff, 0x8f8c82, 1.2));
 
 const b64 = s => { const t = atob(s), n = t.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = t.charCodeAt(i); return u; };
-function geomOf(p) {
-  const q = new Uint16Array(b64(p.pos).buffer), pos = new Float32Array(p.n * 3);
-  for (let i = 0; i < p.n; i++) { pos[i * 3] = p.o[0] + q[i * 3] * D.q; pos[i * 3 + 1] = p.o[1] + q[i * 3 + 1] * D.q; pos[i * 3 + 2] = p.o[2] + q[i * 3 + 2] * D.q; }
-  const ib = b64(p.idx).buffer, g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(new THREE.BufferAttribute(p.i32 ? new Uint32Array(ib) : new Uint16Array(ib), 1));
+function unpack(p) {                                    // 量化的位置 → 公尺
+  const q = new Uint16Array(b64(p.pos).buffer), pos = new Float32Array(p.n * 3), ib = b64(p.idx).buffer;
+  for (let i = 0; i < p.n * 3; i++) pos[i] = p.o[i % 3] + q[i] * D.q;
+  return { pos, idx: p.i32 ? new Uint32Array(ib) : new Uint16Array(ib) };
+}
+function toGeom(pos, idx) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals(); g.computeBoundingSphere(); g.computeBoundingBox();
   return g;
 }
 
-// 材質：顏色照 Blender 的值（線性）；除了樹葉都用平面著色
+// 材質：顏色照模型的值（線性）；除了樹葉都用平面著色
 const MATS = {};
 for (const [name, m] of Object.entries(D.mats)) {
   const leaf = name.startsWith('樹葉');
@@ -78,24 +80,47 @@ const farMat = new THREE.MeshLambertMaterial(); farMat.color.setRGB(AERIAL.far[0
 const far = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), farMat); far.position.y = -0.3;
 scene.add(aerial, far);
 
-// 建築和景觀：一塊「集合 × 材質」一個網格
+// 校舍和景觀：整塊的（parts）和重複零件（pmesh＋inst：窗、柱、欄杆、圍牆…）全部依材質合併，一種材質只畫一次。
+// 材質「碰撞」的面只給 做走路格.py 用，不畫。inst 每個 7 個 uint16：x、上、z、方向、沿牆／深度／高的縮放（見 匯出_遊戲版.py）。
 const pickables = [aerial];
-for (const p of D.parts) {
-  const mat = MATS[p.m], mesh = new THREE.Mesh(geomOf(p), mat);
-  mesh.name = D.colls[p.g] + '｜' + p.m;
-  mesh.castShadow = !mat.transparent; mesh.receiveShadow = true;
-  if (mat.transparent) mesh.renderOrder = 2;
-  scene.add(mesh); pickables.push(mesh);
+{
+  const by = {}, add = (m, g, M) => { if (!MATS[m]) throw new Error('模型少了材質：' + m); (by[m] = by[m] || []).push([g, M]); };
+  for (const p of D.parts) add(p.m, unpack(p), null);
+  const pos = new THREE.Vector3(), rot = new THREE.Quaternion(), scl = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  for (const I of D.inst) {
+    const t = new Uint16Array(b64(I.t).buffer), Ms = [];
+    for (let k = 0; k < t.length; k += 7) {
+      pos.set(I.o[0] + t[k] * D.q, I.o[1] + t[k + 1] * D.q, I.o[2] + t[k + 2] * D.q); rot.setFromAxisAngle(UP, t[k + 3] / 65536 * 2 * Math.PI); scl.set(t[k + 4] / 8192, t[k + 6] / 8192, t[k + 5] / 8192);
+      Ms.push(new THREE.Matrix4().compose(pos, rot, scl));
+    }
+    for (const p of D.pmesh[I.p].parts) if (p.m !== '碰撞') { const g = unpack(p); for (const M of Ms) add(p.m, g, M); }
+  }
+  for (const [name, list] of Object.entries(by)) {
+    let nv = 0, ni = 0; for (const [g] of list) { nv += g.pos.length; ni += g.idx.length; }
+    const P = new Float32Array(nv), X = new Uint32Array(ni); let v = 0, x = 0;
+    for (const [g, M] of list) {
+      const s = g.pos, e = M && M.elements, base = v / 3;
+      if (!e) P.set(s, v);
+      else for (let i = 0; i < s.length; i += 3) for (let c = 0; c < 3; c++) P[v + i + c] = e[c] * s[i] + e[4 + c] * s[i + 1] + e[8 + c] * s[i + 2] + e[12 + c];
+      for (let i = 0; i < g.idx.length; i++) X[x + i] = g.idx[i] + base;
+      v += s.length; x += g.idx.length;
+    }
+    const mat = MATS[name], mesh = new THREE.Mesh(toGeom(P, X), mat);
+    mesh.name = name; mesh.castShadow = !mat.transparent; mesh.receiveShadow = true;
+    if (mat.transparent) mesh.renderOrder = 2;
+    scene.add(mesh); pickables.push(mesh);
+  }
 }
 
-// 樹：同一種樹只存一份，用實例畫 66 棵
+// 樹：同一種樹只存一份，用實例畫
 {
   const by = {}; for (const t of D.trees) (by[t[0]] = by[t[0]] || []).push(t);
   const o = new THREE.Object3D();
   for (const [name, plist] of Object.entries(D.tmesh)) {
     const list = by[name]; if (!list) continue;
     for (const p of plist) {
-      const im = new THREE.InstancedMesh(geomOf(p), MATS[p.m], list.length);
+      const g = unpack(p);
+      const im = new THREE.InstancedMesh(toGeom(g.pos, g.idx), MATS[p.m], list.length);
       list.forEach((t, i) => { o.position.set(t[1], 0, -t[2]); o.rotation.set(0, t[5], 0); o.scale.set(t[3], t[4], t[3]); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
       im.castShadow = true; im.receiveShadow = true; im.name = name; scene.add(im);

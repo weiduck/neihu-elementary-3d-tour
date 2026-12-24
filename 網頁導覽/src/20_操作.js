@@ -24,7 +24,8 @@ function flyTo(pose, dur = 1.4) {
     from: { t: a.t.clone(), yaw: a.yaw, pitch: a.pitch, dist: a.dist }, to: { t: pose.t.clone(), yaw: a.yaw + dy, pitch: pose.pitch, dist: pose.dist } };
   mark();
 }
-const cardShift = () => (S.mode === 'air' && window.innerWidth < 620) ? $('card').offsetHeight * 0.5 : 0;
+// 窄畫面：把畫面中心挪到「來源標示下緣」和「介紹卡上緣」的中間
+const cardShift = () => (S.mode === 'air' && window.innerWidth < 620) ? Math.max(0, Math.round(window.innerHeight / 2 - ($('credit').getBoundingClientRect().bottom + $('card').getBoundingClientRect().top) / 2)) : 0;
 
 function applyCamera() {
   const w = canvas.clientWidth, h = canvas.clientHeight, asp = w / h;
@@ -46,11 +47,11 @@ function applyCamera() {
   sky.position.copy(camera.position);
 }
 
-// 建物外框算哪一站的：導覽點的位置（at）落在哪個外框裡，那個外框就是它的；一站有好幾塊的，其他幾塊各給一個點寫在 own
+// 建物外框算哪一站的：模型的每個外框都寫了棟名（zone），和站名對起來就是（打包.py 會檢查每個都對得到）
 const inPoly = (x, y, p) => { let r = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])) r = !r; } return r; };
 const segDist = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
 const polyDist = (x, y, p) => { if (inPoly(x, y, p)) return 0; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) d = Math.min(d, segDist(x, y, p[i], p[j])); return d; };
-const FOOT_STOP = D.foot.map(f => STOPS.findIndex((s, i) => i > 0 && s.r > 0 && [s.at, ...(s.own || [])].some(p => inPoly(p[0], p[1], f))));
+const FOOT_STOP = D.zone.map(z => STOPS.findIndex(s => s.name === z));
 // 這個位置算哪個導覽點（Blender 平面座標）：先看是不是在某一站的建物上（外框往外 1.5 m 以內），不是再找最近的；沒有就回傳 −1
 function stopNear(x, y) {
   let best = -1, bd = 1.5;

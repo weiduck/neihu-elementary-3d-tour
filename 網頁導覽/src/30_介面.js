@@ -41,6 +41,10 @@ $('bAuto').addEventListener('click', toggleAuto);
 $('bWalk').addEventListener('click', () => (S.mode === 'walk' ? leaveWalk() : enterWalk()));
 $('bFold').addEventListener('click', () => { const f = card.classList.toggle('fold'); $('bFold').textContent = f ? '▴' : '▾'; mark(); });
 
+// 標籤不能壓到的介面（標題、按鈕列、小地圖、來源、介紹卡）：[左, 上, 右, 下]
+let uiBoxes = []; const CARD_BOX = 4;
+function measureUI() { uiBoxes = ['title', 'chips', 'mini', 'credit', 'card'].map(k => { const r = $(k).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }); }
+
 let hintT = 0;
 function showHint(t, ms = 6500) { const h = $('hint'); h.textContent = t; h.classList.remove('off'); clearTimeout(hintT); hintT = setTimeout(() => h.classList.add('off'), ms); }
 
@@ -51,10 +55,10 @@ function placeLabels() {
   labOrder.sort((p, q) => (q === cur) - (p === cur) || STOPS.indexOf(p) - STOPS.indexOf(q));
   for (const s of labOrder) {
     pv.copy(s.P).project(camera);
-    let vis = pv.z > -1 && pv.z < 1 && Math.abs(pv.x) < 1.08 && Math.abs(pv.y) < 1.1;
+    const here = s === cur && S.mode === 'air';                 // 空中的這一站一定要標：碰到介面就挪開，不藏起來
+    let vis = pv.z > -1 && pv.z < 1 && Math.abs(pv.x) < 1.08 && Math.abs(pv.y) < (here ? 1.6 : 1.1);
     if (vis && S.mode === 'walk' && Math.hypot(k.x - s.at[0], k.y - s.at[1]) < Math.max(12, s.r * 0.6)) vis = false;   // 人就站在那裡，不用再標
-    const ly = (-pv.y * 0.5 + 0.5) * h - 7;
-    if (vis && ly < 112) vis = false;                           // 會鑽到上方的標題和按鈕列底下，就不標
+    let ly = (-pv.y * 0.5 + 0.5) * h - 7;
     let lx = 0, lw = 0;
     if (vis) {
       const t = w < 620 ? s.short : s.name;                     // 窄畫面用短名
@@ -62,7 +66,12 @@ function placeLabels() {
       if (!s.labW) { s.lab.style.display = ''; s.labW = s.lab.offsetWidth; }
       lw = s.labW;
       lx = Math.min(Math.max((pv.x * 0.5 + 0.5) * w, lw / 2 + 4), w - lw / 2 - 4);   // 不要被畫面邊緣切掉
-      for (const r of kept) if (Math.abs(lx - r[0]) < (lw + r[2]) / 2 + 3 && Math.abs(ly - r[1]) < 25.5) { vis = false; break; }
+      const top = uiBoxes[1][3] + 29;                         // 標題和按鈕列那一帶不放標籤
+      if (here) ly = Math.max(ly, top);
+      const hit = () => uiBoxes.findIndex(r => lx + lw / 2 > r[0] - 3 && lx - lw / 2 < r[2] + 3 && ly > r[1] - 3 && ly - 25 < r[3] + 3);
+      for (let n = 0, b; here && n < 3 && (b = hit()) >= 0; n++) ly = b === CARD_BOX ? uiBoxes[b][1] - 8 : uiBoxes[b][3] + 29;   // 介紹卡往上挪，其餘往下挪
+      if (ly < top || ly > h - 7 || hit() >= 0) vis = false;
+      if (vis) for (const r of kept) if (Math.abs(lx - r[0]) < (lw + r[2]) / 2 + 3 && Math.abs(ly - r[1]) < 25.5) { vis = false; break; }
     }
     if (!vis) { s.lab.style.display = 'none'; continue; }
     kept.push([lx, ly, lw]);
@@ -84,7 +93,7 @@ function drawMini() {
   const pg = D.pg; g.save(); g.translate(X(pg.c[0]), Y(pg.c[1])); g.rotate(-rad(pg.deg));
   const rr = (hs, r, c) => { g.beginPath(); g.roundRect(-(hs + r) * k, -r * k, 2 * (hs + r) * k, 2 * r * k, r * k); g.fillStyle = c; g.fill(); };
   rr(pg.hs, pg.ro, '#2f62b5'); rr(pg.hs, pg.ri, '#6f9fd8'); g.restore();
-  for (const f of D.foot) poly(f, '#b9ad9a', '#978b78');
+  D.foot.forEach((f, i) => (FOOT_STOP[i] === S.cur ? poly(f, '#f0b176', '#c4691a') : poly(f, '#b9ad9a', '#978b78')));   // 現在這一站的那一棟標橘色
   STOPS.forEach((s, i) => { if (!(s.r > 0)) return; g.beginPath(); g.arc(X(s.at[0]), Y(s.at[1]), (i === S.cur ? 4.2 : 2.6) * dpr, 0, 7); g.fillStyle = i === S.cur ? '#e07a1f' : '#1c2733'; g.fill(); if (i === S.cur) { g.strokeStyle = '#fff'; g.lineWidth = 1.5 * dpr; g.stroke(); g.lineWidth = dpr; } });
   // 現在的位置：走路時是人，空中時是鏡頭（超出地圖就貼在邊上）
   let px, py, ang;
@@ -106,7 +115,7 @@ mini.addEventListener('pointerdown', e => {
 });
 
 // ── 畫面 ──
-function render() { applyCamera(); renderer.render(scene, camera); placeLabels(); drawMini(); }
+function render() { measureUI(); applyCamera(); renderer.render(scene, camera); placeLabels(); drawMini(); }
 function resize() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false); camera.aspect = window.innerWidth / Math.max(1, window.innerHeight); mark();
